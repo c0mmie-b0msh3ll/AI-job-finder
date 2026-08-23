@@ -1,0 +1,162 @@
+{
+  "database": ".freshapply/freshapply.db",
+  "output_directory": ".freshapply/packets",
+  "career_vault": "career_vault.json",
+  "request_timeout_seconds": 20,
+  "user_agent": "FreshApply/0.2 (+personal job search)",
+  "localhost_port": 8765,
+  "telegram": {
+    "enabled": false,
+    "chat_id": null,
+    "poll_timeout_seconds": 25,
+    "digest_hours": [8, 18]
+  },
+  "sources": [
+    {
+      "kind": "greenhouse",
+      "board": "avepoint",
+      "company": "AvePoint",
+      "enabled": true,
+      "settings": {"vietnam_only": true},
+      "policy": {
+        "automation_mode": "public_api",
+        "cadence_seconds": 900,
+        "rate_limit_per_minute": 20,
+        "authoritative": true,
+        "canonical_priority": 0,
+        "allowed_paths": ["/v1/boards/avepoint/jobs"],
+        "terms_reviewed_at": "2026-08-22"
+      }
+    },
+    {
+      "kind": "workday",
+      "board": "intel-external",
+      "company": "Intel",
+      "enabled": true,
+      "settings": {
+        "base_url": "https://intel.wd1.myworkdayjobs.com/External",
+        "location_keywords": ["Vietnam", "Ho_Chi_Minh_City", "Ho Chi Minh", "Da Nang"],
+        "search_terms": ["AI", "Machine Learning", "Software", "DevOps"],
+        "max_jobs": 500
+      },
+      "policy": {
+        "automation_mode": "public_page",
+        "cadence_seconds": 900,
+        "rate_limit_per_minute": 15,
+        "authoritative": true,
+        "canonical_priority": 0,
+        "terms_reviewed_at": "2026-08-22"
+      }
+    },
+    {
+      "kind": "public_pages",
+      "board": "vietnam-seed-pages",
+      "company": "",
+      "enabled": false,
+      "settings": {
+        "urls": [
+          "https://hitachi.wd1.myworkdayjobs.com/en-US/hitachi/job/DEAI-DS-VN-Danang-City/Talented-AI-Engineer-Intern_R0136992",
+          "https://career.vng.com.vn/en/job-search/detail/6708-software-engineer-intern-aiml-ptlab",
+          "https://tuyendung.vnpt.vn/tim-viec-lam/ky-su-mlops-devops-cho-he-thong-ai-jid5156.html",
+          "https://www.avepoint.com/careers/job-detail?gh_jid=8040081",
+          "https://www.tma.vn/tin-tuc/tma-talent-fresher-program-2026-da-san-sang-chao-don-nam-moi"
+        ]
+      },
+      "policy": {
+        "automation_mode": "public_page",
+        "cadence_seconds": 900,
+        "authoritative": false,
+        "canonical_priority": 0,
+        "terms_reviewed_at": "2026-08-22"
+      }
+    },
+    {
+      "kind": "itviec",
+      "board": "itviec-targeted-searches",
+      "company": "",
+      "enabled": false,
+      "settings": {
+        "search_urls": [
+          "https://itviec.com/it-jobs/ai-engineer/ho-chi-minh-hcm",
+          "https://itviec.com/it-jobs/ai-engineer/da-nang-dng"
+        ],
+        "max_pages": 1,
+        "max_jobs_per_search": 30,
+        "authoritative": false
+      },
+      "policy": {
+        "automation_mode": "low_rate_public_search",
+        "cadence_seconds": 7200,
+        "rate_limit_per_minute": 5,
+        "authoritative": false,
+        "canonical_priority": 20,
+        "terms_reviewed_at": "2026-08-22"
+      }
+    },
+    {
+      "kind": "topdev",
+      "board": "topdev-sitemap",
+      "company": "",
+      "enabled": false,
+      "settings": {
+        "sitemap_index": "https://topdev.vn/sitemap-jobs.xml",
+        "max_sitemap_pages": 5,
+        "max_jobs": 50,
+        "url_keywords": ["ai-", "machine-learning", "mlops", "devops", "backend", "python"],
+        "authoritative": false
+      },
+      "policy": {
+        "automation_mode": "low_rate_public_search",
+        "cadence_seconds": 7200,
+        "rate_limit_per_minute": 5,
+        "authoritative": false,
+        "canonical_priority": 20,
+        "terms_reviewed_at": "2026-08-22"
+      }
+    },
+    {
+      "kind": "feed",
+      "board": "uit-student-feed",
+      "company": "",
+      "enabled": false,
+      "settings": {"url": "https://example.edu/jobs/feed", "channel": "university"},
+      "policy": {
+        "automation_mode": "public_feed",
+        "cadence_seconds": 1800,
+        "authoritative": true,
+        "canonical_priority": 10
+      }
+    },
+    {
+      "kind": "restricted_import",
+      "board": "user-inbox",
+      "company": "",
+      "enabled": false,
+      "settings": {"path": "linkedin_jobs.csv", "original_source": "linkedin", "authoritative": false},
+      "policy": {
+        "automation_mode": "user_inbox_only",
+        "cadence_seconds": 86400,
+        "authoritative": false,
+        "canonical_priority": 30,
+        "allowed_paths": []
+      }
+    }
+  ],
+  "preferences": {
+    "target_titles": [
+      "edge ai intern", "ai engineer", "machine learning engineer", "mlops engineer",
+      "devops engineer", "cloud engineer", "python backend engineer", "software engineer"
+    ],
+    "locations": ["ho chi minh", "da nang", "vietnam"],
+    "remote_ok": true,
+    "strict_location": true,
+    "required_terms": [],
+    "excluded_terms": ["unpaid", "commission only"],
+    "excluded_title_terms": ["senior", "sr.", "middle", "mid-level", "lead", "manager"],
+    "minimum_title_match_score": 10,
+    "maximum_required_years": 2,
+    "minimum_salary": null,
+    "minimum_score": 65,
+    "fresh_hours": 24
+  }
+}

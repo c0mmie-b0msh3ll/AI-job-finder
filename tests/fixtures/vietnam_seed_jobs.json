@@ -1,0 +1,47 @@
+[
+  {
+    "identifier": {"value": "R0136992"},
+    "title": "Talented AI Engineer Intern",
+    "description": "Final-year student building Edge AI systems with Python.",
+    "hiringOrganization": {"name": "Hitachi Digital Services"},
+    "jobLocation": {"address": {"addressLocality": "Da Nang", "addressCountry": "Vietnam"}},
+    "datePosted": "2026-08-22",
+    "url": "https://hitachi.example/jobs/R0136992"
+  },
+  {
+    "identifier": {"value": "6708"},
+    "title": "Software Engineer Intern - AI/ML",
+    "description": "AI/ML internship using Python.",
+    "hiringOrganization": {"name": "VNG"},
+    "jobLocation": {"address": {"addressLocality": "Ho Chi Minh City", "addressCountry": "Vietnam"}},
+    "datePosted": "2026-08-22",
+    "url": "https://vng.example/jobs/6708"
+  },
+  {
+    "identifier": {"value": "5156"},
+    "title": "MLOps/DevOps Engineer for AI Systems",
+    "description": "Junior role supporting MLOps and cloud automation.",
+    "hiringOrganization": {"name": "VNPT AI"},
+    "jobLocation": [{"address": {"addressLocality": "Ho Chi Minh City", "addressCountry": "Vietnam"}}, {"address": {"addressLocality": "Da Nang", "addressCountry": "Vietnam"}}],
+    "datePosted": "2026-08-21",
+    "url": "https://vnpt.example/jobs/5156"
+  },
+  {
+    "identifier": {"value": "8040081"},
+    "title": "Junior AI Engineer",
+    "description": "Junior AI role using Python and machine learning.",
+    "hiringOrganization": {"name": "AvePoint"},
+    "jobLocation": {"address": {"addressLocality": "Da Nang", "addressCountry": "Vietnam"}},
+    "datePosted": "2026-08-21",
+    "url": "https://avepoint.example/jobs/8040081"
+  },
+  {
+    "identifier": {"value": "fresher-2026"},
+    "title": "TMA Talent Fresher Program 2026",
+    "description": "Fresh graduate software engineering program.",
+    "hiringOrganization": {"name": "TMA Solutions"},
+    "jobLocation": {"address": {"addressLocality": "Ho Chi Minh City", "addressCountry": "Vietnam"}},
+    "datePosted": "2026-08-20",
+    "url": "https://tma.example/jobs/fresher-2026"
+  }
+]

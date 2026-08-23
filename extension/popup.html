@@ -1,0 +1,12 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+body{font:13px Arial;width:330px;margin:14px;color:#17202a}label{display:block;margin:8px 0 3px}input{width:100%;box-sizing:border-box;padding:7px}button{width:100%;margin-top:10px;padding:8px;border:0;background:#165dff;color:white;border-radius:4px}button.secondary{background:#34495e}pre{white-space:pre-wrap;max-height:220px;overflow:auto;background:#f5f6f8;padding:8px}
+</style></head><body>
+<strong>FreshApply Assisted Fill</strong>
+<label>Entity ID</label><input id="entity" placeholder="ent_...">
+<label>Session token</label><input id="token" type="password" placeholder=".freshapply/session-token">
+<label>Local port</label><input id="port" value="8765" inputmode="numeric">
+<button id="fill">Review and fill empty fields</button>
+<button id="confirm" class="secondary">Confirm submitted</button>
+<pre id="status">FreshApply never clicks Submit. Review every field and submit manually.</pre>
+<script src="popup.js"></script></body></html>

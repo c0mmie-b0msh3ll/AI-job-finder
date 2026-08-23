@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+dist/
+build/
+*.egg-info/
+.freshapply/
+config.json
+career_vault.json
+CV_DinhDanhNam.pdf
+tmp/
+output/
+*.bak
+session-token

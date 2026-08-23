@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "FreshApply Assisted Fill",
+  "version": "0.1.0",
+  "description": "User-triggered application autofill with evidence and pause safeguards.",
+  "permissions": ["activeTab", "scripting"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "action": {
+    "default_title": "FreshApply",
+    "default_popup": "popup.html"
+  }
+}

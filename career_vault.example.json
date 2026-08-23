@@ -1,0 +1,39 @@
+{
+  "version": 2,
+  "identity": {
+    "name": "Your Name",
+    "given_name": "Given Name",
+    "family_name": "Family Name",
+    "email": "you@example.com",
+    "phone": "+84 ...",
+    "location": "Ho Chi Minh City, Vietnam",
+    "links": ["https://github.com/your-name"]
+  },
+  "summary": "Software engineer focused on reliable AI-powered products.",
+  "skills": ["Python", "PostgreSQL", "Docker", "Machine Learning"],
+  "skill_evidence": {
+    "Machine Learning": {
+      "level": "academic_and_project",
+      "evidence_ids": ["project-1"]
+    }
+  },
+  "facts": [
+    {
+      "id": "role-1-impact",
+      "section": "Experience",
+      "heading": "Software Engineer - Example Co",
+      "text": "Built and operated a Python service used by 10,000 monthly users.",
+      "tags": ["python", "backend", "operations"]
+    },
+    {
+      "id": "project-1",
+      "section": "Projects",
+      "heading": "Search Project",
+      "text": "Implemented semantic retrieval with PostgreSQL and evaluated ranking quality on a labeled dataset.",
+      "tags": ["postgresql", "search", "machine learning", "evaluation"]
+    }
+  ],
+  "approved_answers": {
+    "portfolio_url": "https://github.com/your-name"
+  }
+}
