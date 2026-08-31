@@ -1,0 +1,81 @@
+import type { Bootstrap } from "./types";
+
+export const demoBootstrap: Bootstrap = {
+  user: { first_name: "Nam" },
+  backend_connected: false,
+  legacy_count: 2270,
+  counts: { total: 2270, a: 6, b: 6, applications: 0 },
+  next_action: {
+    kind: "review",
+    label: "Duyệt hồ sơ",
+    reason: "Intel AI Engineer Intern là job A mới, đúng HCM và đã chọn xong evidence.",
+    eta: "~3 phút",
+    entity_id: "demo-intel",
+  },
+  jobs: [
+    {
+      entity_id: "demo-intel", company: "Intel", title: "AI Engineer Intern", location: "Ho Chi Minh City",
+      city_id: "ho_chi_minh", role_family: "AI_ML_EDGE", source: "Workday", score: 92, bucket: "A",
+      eligible: true, freshness: "18 phút trước", url: "https://jobs.intel.com/", blockers: [],
+      matched_skills: ["Python", "Machine Learning", "Computer Vision"],
+      reasons: ["AI/ML role family", "Internship phù hợp", "Địa điểm HCM", "Nguồn chính chủ"],
+      components: { skills: 30, role: 25, seniority: 20, location: 10, freshness: 5, friction: 2 },
+    },
+    {
+      entity_id: "demo-avepoint", company: "AvePoint", title: "Junior AI Engineer", location: "Da Nang",
+      city_id: "da_nang", role_family: "AI_ML_EDGE", source: "Greenhouse", score: 92, bucket: "A",
+      eligible: true, freshness: "42 phút trước", url: "https://www.avepoint.com/careers", blockers: [],
+      matched_skills: ["Python", "Deep Learning"],
+      reasons: ["Junior marker", "Địa điểm Đà Nẵng", "Evidence skills phù hợp"],
+      components: { skills: 30, role: 25, seniority: 20, location: 10, freshness: 5, friction: 2 },
+    },
+    {
+      entity_id: "demo-vng", company: "VNG", title: "Software Engineer Intern — AI/ML", location: "Ho Chi Minh City",
+      city_id: "ho_chi_minh", role_family: "AI_ML_EDGE", source: "Career page", score: 86, bucket: "A",
+      eligible: true, freshness: "2 giờ trước", url: "https://career.vng.com.vn/", blockers: [],
+      matched_skills: ["Python", "Machine Learning"],
+      reasons: ["AI/ML internship", "Nguồn chính chủ", "Địa điểm HCM"],
+      components: { skills: 20, role: 25, seniority: 20, location: 10, freshness: 6, friction: 5 },
+    },
+    {
+      entity_id: "demo-bosch", company: "Bosch", title: "DevOps Intern", location: "Ho Chi Minh City",
+      city_id: "ho_chi_minh", role_family: "AIOPS_CLOUD", source: "Career page", score: 76, bucket: "B",
+      eligible: true, freshness: "Hôm qua", url: "https://www.bosch.com.vn/careers/", blockers: ["Stretch: cần review yêu cầu kinh nghiệm"],
+      matched_skills: ["Docker", "Linux", "AWS"],
+      reasons: ["AIOps/Cloud family", "Evidence internship phù hợp"],
+      components: { skills: 30, role: 18, seniority: 10, location: 10, freshness: 3, friction: 5 },
+    },
+  ],
+  sources: [
+    { id: "workday:intel", name: "Intel", tier: "official", status: "unscanned", fetched: 0, canonical: 0, complete: false },
+    { id: "greenhouse:avepoint", name: "AvePoint", tier: "official", status: "unscanned", fetched: 0, canonical: 0, complete: false },
+    { id: "public:vng", name: "VNG", tier: "official", status: "unscanned", fetched: 0, canonical: 0, complete: false },
+    { id: "public:vnpt", name: "VNPT AI", tier: "official", status: "unscanned", fetched: 0, canonical: 0, complete: false },
+    { id: "itviec", name: "ITviec", tier: "specialist", status: "idle", fetched: 0, canonical: 0, complete: false },
+    { id: "inbox", name: "Inbox", tier: "inbox", status: "idle", fetched: 0, canonical: 0, complete: false },
+  ],
+  tasks: [], applications: [],
+  income: {
+    counts: { total: 0, safe: 0, fast: 0, blocked: 0 },
+    opportunities: [],
+    sources: [
+      { id: "oneforma_public", name: "OneForma", status: "unscanned" },
+      { id: "outlier_public", name: "Outlier", status: "unscanned" },
+      { id: "crowdgen_public", name: "CrowdGen by Appen", status: "unscanned" },
+    ],
+    restricted_import_sources: ["Upwork", "Fiverr", "vLance", "LinkedIn", "Facebook"],
+    service_offers: [
+      { title: "Sửa bug Python / FastAPI", delivery: "24–48 giờ", starter_price: "300k–700k", evidence: ["Python", "FastAPI", "Flask"] },
+      { title: "Kèm Python / AI 1:1", delivery: "Đặt lịch trong ngày", starter_price: "150k–250k/giờ", evidence: ["Python", "Machine Learning", "Computer Vision"] },
+      { title: "Dọn data + automation nhỏ", delivery: "1–3 ngày", starter_price: "300k–900k", evidence: ["Python", "Data", "Automation"] },
+    ],
+    disclaimer: "Giá dịch vụ chỉ là mức mở đầu gợi ý, không phải thu nhập được đảm bảo.",
+  },
+  vault_facts: [
+    { id: "project-face-attendance", text: "Built a facial attendance system using computer vision and edge deployment techniques.", tags: ["Python", "OpenCV", "Edge AI"] },
+    { id: "intern-aiops", text: "Supported monitoring and automation workflows during an AIOps internship.", tags: ["AIOps", "Python"] },
+    { id: "intern-aws", text: "Worked with AWS services in an internship environment.", tags: ["AWS", "Cloud"] },
+    { id: "edu-ai-major", text: "Studied Artificial Intelligence with foundations in machine learning and software engineering.", tags: ["AI", "ML"] },
+  ],
+  integrations: { llm: false, telegram: false, extension: false },
+};

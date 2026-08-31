@@ -245,6 +245,12 @@ def daemon_command(args: argparse.Namespace) -> int:
     return run_daemon(load_config(args.config), once=args.once)
 
 
+def ui_command(args: argparse.Namespace) -> int:
+    from .runtime import open_ui
+
+    return open_ui(args.config)
+
+
 def resume_prepare_command(args: argparse.Namespace) -> int:
     _json(prepare_resume(load_config(args.config), args.entity_id, use_llm=not args.no_llm))
     return 0
@@ -375,6 +381,9 @@ def build_parser() -> argparse.ArgumentParser:
     daemon.add_argument("--config", default="config.json")
     daemon.add_argument("--once", action="store_true", help="Run due work once and exit")
     daemon.set_defaults(handler=daemon_command)
+    ui = subparsers.add_parser("ui", help="Start FreshApply and open its local command centre")
+    ui.add_argument("--config", default="config.json")
+    ui.set_defaults(handler=ui_command)
     return parser
 
 

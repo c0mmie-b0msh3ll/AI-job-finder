@@ -12,8 +12,10 @@ The outcome is a qualified application ready for Nam to review and submit. Fresh
 - Stable canonical entities, source/version history, conservative dedup, and fuzzy `suspected_duplicate` flags
 - User-supplied CSV/JSON/JSONL/text/link ingest for restricted boards and social sources
 - Telegram A alerts, B digests, and inbound job links without scraping restricted pages
-- Three evidence profiles, optional OpenAI-compatible rewrite proposals, per-fact review, and one-page ATS PDF rendering through local Chrome/Edge
+- Three evidence profiles, optional OpenAI-compatible rewrite proposals, per-fact review, and source-format ATS PDF rendering through Chrome/Edge
 - A loopback-only application API and Manifest V3 extension that fills empty known fields, pauses on unknown/sensitive questions, and records submission only after explicit confirmation
+- A local motion-rich command centre with a real-time Scan Room, evidence-first Resume Studio, deep-linked job workspaces, and an activity stream backed by persisted task events
+- Google OAuth/email magic-link scaffolding and resumable onboarding from a natural-language prompt or private PDF/DOCX (10 MB max)
 
 ## Setup
 
@@ -25,6 +27,30 @@ python -m unittest discover -s tests -v
 ```
 
 Runtime data and secrets stay outside Git. `config.json`, `career_vault.json`, and `.freshapply/` are ignored. The migration runner creates a timestamped SQLite backup before the first V2 migration.
+
+Build the local UI once, then use one command for the normal daily workflow:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\setup_ui.ps1
+freshapply ui --config config.json
+```
+
+`freshapply ui` starts/reuses the daemon, API on `127.0.0.1:8765`, and UI on `127.0.0.1:8766`, then opens the command centre. The Python bearer token is held by the local Node BFF and is never exposed to browser JavaScript.
+
+Open `/onboarding?fresh=1` to QA the new-member flow locally. Nam's existing Career Vault is automatically migrated to the `local-nam` member and remains complete; visiting the onboarding QA route does not require deleting the existing vault.
+
+## Hosted multi-user setup
+
+The hosted schema lives in `supabase/migrations/` and includes explicit per-operation RLS, private Storage buckets, user-scoped task Broadcast authorization, indexes, and a pgTAP isolation suite. Copy `.env.example` and `ui/.env.example` into secret stores—never into Git—then:
+
+```powershell
+npx supabase db push
+npx supabase test db
+```
+
+Configure Google OAuth and the Site callback URL in Supabase Auth. Use `railway-api.toml` for the FastAPI service and `railway-worker.toml` for the shared radar worker; set the worker and API environment from the platform secret store. The UI uses snapshot-first polling plus a private `user:<uuid>:tasks` Broadcast channel when Supabase is configured, and falls back to the local persisted event stream otherwise.
+
+The UI production build is under `ui/` and is deployed with the checked-in Sites manifest. A real Supabase project, OAuth credentials, Railway project, and hosted API URL are required before the hosted app can be promoted beyond a visual preview.
 
 ## Radar and review
 
@@ -84,10 +110,10 @@ Only the filtered JD and evidence facts go to the model. Contact details remain 
 
 ## Chrome extension
 
-1. Start `freshapply daemon` and open `.freshapply/session-token` locally.
-2. Open `chrome://extensions`, enable Developer mode, and load the `extension/` directory unpacked.
-3. Navigate to the employer application, open FreshApply, paste the entity ID and session token, then choose **Review and fill empty fields**.
-4. Resolve every pause and upload the prepared PDF yourself. Review and click the site's Submit button yourself.
+1. Start FreshApply, open `chrome://extensions`, enable Developer mode, and load the `extension/` directory unpacked.
+2. In FreshApply, open **Hệ thống → Pair extension** and paste the one-time phrase into the popup. No port, bearer token, or entity ID is entered.
+3. From a reviewed resume choose **Open & fill**. The extension resolves the current URL and offers one **Fill các trường an toàn** action.
+4. Resolve every pause, review the form, upload the prepared PDF if needed, and click the site's Submit button yourself.
 5. Only afterward choose **Confirm submitted** so FreshApply records the URL, timestamp, resume hash, and answer snapshot.
 
 The extension requests only `activeTab`, `scripting`, and `http://127.0.0.1/*`. It has no cookie, history, password, storage, or broad site permission and contains no submit-click path.

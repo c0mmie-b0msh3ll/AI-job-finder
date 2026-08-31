@@ -11,6 +11,10 @@ from .normalization import hydrate_posting, match_text
 
 TOKEN = re.compile(r"c\+\+|c#|\.net|[a-z0-9]+(?:[.-][a-z0-9]+)*")
 DIRECT_SOURCES = {"greenhouse", "lever", "ashby", "workday", "career_page", "public_pages"}
+HARD_SENIORITY_TITLE = re.compile(
+    r"\b(?:mid|middle|mid-level|senior|sr\.?|lead|principal|staff|manager|head|director)\b",
+    re.IGNORECASE,
+)
 
 
 def tokens(value: str) -> set[str]:
@@ -35,6 +39,7 @@ def _reject(reason: str, job: JobPosting, blockers: list[str] | None = None) -> 
         role_family=job.role_family,
         seniority=job.seniority,
         blockers=blockers or [reason],
+        components={"skills": 0, "role": 0, "seniority": 0, "location": 0, "freshness": 0, "friction": 0},
     )
 
 
@@ -50,6 +55,12 @@ def rank_job(
     haystack = " ".join([job.title, job.location, job.description])
     reasons: list[str] = []
     blockers: list[str] = []
+
+    hard_title_match = HARD_SENIORITY_TITLE.search(job.title)
+    if hard_title_match:
+        return _reject(
+            f"Seniority/title outside target: {hard_title_match.group(0)}", job
+        )
 
     blocked_titles = [
         term for term in preferences.excluded_title_terms if _phrase_present(term, job.title)
@@ -166,4 +177,12 @@ def rank_job(
         role_family=job.role_family,
         seniority=job.seniority,
         blockers=blockers,
+        components={
+            "skills": skill_score,
+            "role": role_score,
+            "seniority": seniority_score,
+            "location": location_score,
+            "freshness": freshness_score + trust_score,
+            "friction": friction_score,
+        },
     )

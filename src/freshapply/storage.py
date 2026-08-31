@@ -184,6 +184,300 @@ CREATE TABLE IF NOT EXISTS outcome_events (
 """
 
 
+UI_TABLES = """
+CREATE TABLE IF NOT EXISTS job_matches (
+    entity_id TEXT PRIMARY KEY,
+    job_content_hash TEXT NOT NULL,
+    vault_hash TEXT NOT NULL,
+    preferences_hash TEXT NOT NULL,
+    ranker_version TEXT NOT NULL,
+    score INTEGER NOT NULL,
+    bucket TEXT NOT NULL,
+    eligible INTEGER NOT NULL,
+    city_id TEXT,
+    role_family TEXT,
+    seniority TEXT,
+    components_json TEXT NOT NULL DEFAULT '{}',
+    reasons_json TEXT NOT NULL DEFAULT '[]',
+    skills_json TEXT NOT NULL DEFAULT '[]',
+    blockers_json TEXT NOT NULL DEFAULT '[]',
+    computed_at TEXT NOT NULL,
+    FOREIGN KEY(entity_id) REFERENCES job_entities(entity_id)
+);
+CREATE INDEX IF NOT EXISTS idx_job_matches_shortlist
+ON job_matches(eligible, bucket, score DESC);
+CREATE INDEX IF NOT EXISTS idx_job_matches_facets
+ON job_matches(role_family, city_id, bucket, score DESC);
+CREATE TABLE IF NOT EXISTS entity_action_state (
+    entity_id TEXT PRIMARY KEY,
+    action TEXT NOT NULL,
+    reason TEXT,
+    note TEXT,
+    snoozed_until TEXT,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY(entity_id) REFERENCES job_entities(entity_id)
+);
+CREATE TABLE IF NOT EXISTS job_prewarm (
+    entity_id TEXT PRIMARY KEY,
+    input_hash TEXT NOT NULL,
+    profile TEXT NOT NULL,
+    requirements_json TEXT NOT NULL,
+    matrix_json TEXT NOT NULL,
+    evidence_json TEXT NOT NULL,
+    status TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY(entity_id) REFERENCES job_entities(entity_id)
+);
+CREATE TABLE IF NOT EXISTS background_tasks (
+    task_id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    entity_id TEXT,
+    parent_task_id TEXT,
+    status TEXT NOT NULL,
+    phase TEXT NOT NULL,
+    revision INTEGER NOT NULL DEFAULT 0,
+    progress_json TEXT NOT NULL DEFAULT '{}',
+    snapshot_json TEXT NOT NULL DEFAULT '{}',
+    result_json TEXT,
+    warnings_json TEXT NOT NULL DEFAULT '[]',
+    error_json TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY(entity_id) REFERENCES job_entities(entity_id)
+);
+CREATE INDEX IF NOT EXISTS idx_background_tasks_active
+ON background_tasks(status, kind, updated_at DESC);
+CREATE TABLE IF NOT EXISTS task_events (
+    event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id TEXT NOT NULL,
+    sequence INTEGER NOT NULL,
+    event_type TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    occurred_at TEXT NOT NULL,
+    UNIQUE(task_id, sequence),
+    FOREIGN KEY(task_id) REFERENCES background_tasks(task_id)
+);
+CREATE INDEX IF NOT EXISTS idx_task_events_task_sequence
+ON task_events(task_id, sequence);
+CREATE INDEX IF NOT EXISTS idx_task_events_time
+ON task_events(occurred_at);
+CREATE TABLE IF NOT EXISTS inbox_items (
+    inbox_id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    source TEXT NOT NULL,
+    raw_text TEXT,
+    local_path TEXT,
+    status TEXT NOT NULL,
+    entity_id TEXT,
+    task_id TEXT,
+    extraction_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY(entity_id) REFERENCES job_entities(entity_id)
+);
+CREATE TABLE IF NOT EXISTS extension_pairings (
+    pairing_id TEXT PRIMARY KEY,
+    token_hash TEXT NOT NULL UNIQUE,
+    extension_origin TEXT NOT NULL,
+    scopes_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    last_used_at TEXT,
+    revoked_at TEXT
+);
+CREATE TABLE IF NOT EXISTS apply_contexts (
+    context_id TEXT PRIMARY KEY,
+    entity_id TEXT NOT NULL,
+    resume_artifact_id TEXT,
+    normalized_url TEXT NOT NULL,
+    pairing_id TEXT,
+    expires_at TEXT NOT NULL,
+    consumed_at TEXT,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY(entity_id) REFERENCES job_entities(entity_id),
+    FOREIGN KEY(resume_artifact_id) REFERENCES resume_artifacts(artifact_id),
+    FOREIGN KEY(pairing_id) REFERENCES extension_pairings(pairing_id)
+);
+CREATE INDEX IF NOT EXISTS idx_apply_contexts_url_expiry
+ON apply_contexts(normalized_url, expires_at DESC);
+CREATE TABLE IF NOT EXISTS app_meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+"""
+
+
+ONBOARDING_TABLES = """
+CREATE TABLE IF NOT EXISTS member_profiles (
+    user_id TEXT PRIMARY KEY,
+    display_name TEXT,
+    onboarding_status TEXT NOT NULL DEFAULT 'not_started',
+    locale TEXT NOT NULL DEFAULT 'vi',
+    profile_version INTEGER NOT NULL DEFAULT 0,
+    target_json TEXT NOT NULL DEFAULT '{}',
+    vault_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS onboarding_sessions (
+    session_id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    input_kind TEXT NOT NULL CHECK(input_kind IN ('prompt','cv')),
+    status TEXT NOT NULL,
+    source_name TEXT,
+    source_path TEXT,
+    input_text TEXT NOT NULL DEFAULT '',
+    extracted_json TEXT NOT NULL DEFAULT '{}',
+    missing_json TEXT NOT NULL DEFAULT '[]',
+    questions_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY(user_id) REFERENCES member_profiles(user_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_onboarding_sessions_user_updated
+ON onboarding_sessions(user_id, updated_at DESC);
+CREATE TABLE IF NOT EXISTS onboarding_messages (
+    message_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    role TEXT NOT NULL CHECK(role IN ('user','assistant','system')),
+    content TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY(session_id) REFERENCES onboarding_sessions(session_id) ON DELETE CASCADE,
+    FOREIGN KEY(user_id) REFERENCES member_profiles(user_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_onboarding_messages_session
+ON onboarding_messages(session_id, message_id);
+CREATE TABLE IF NOT EXISTS career_facts (
+    fact_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT NOT NULL,
+    evidence_id TEXT NOT NULL,
+    section TEXT NOT NULL,
+    heading TEXT,
+    fact_text TEXT NOT NULL,
+    tags_json TEXT NOT NULL DEFAULT '[]',
+    provenance_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(user_id, evidence_id),
+    FOREIGN KEY(user_id) REFERENCES member_profiles(user_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_career_facts_user_section
+ON career_facts(user_id, section);
+CREATE TABLE IF NOT EXISTS profile_uploads (
+    upload_id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    session_id TEXT,
+    original_name TEXT NOT NULL,
+    content_type TEXT NOT NULL,
+    byte_size INTEGER NOT NULL,
+    storage_path TEXT NOT NULL,
+    status TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY(user_id) REFERENCES member_profiles(user_id) ON DELETE CASCADE,
+    FOREIGN KEY(session_id) REFERENCES onboarding_sessions(session_id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS idx_profile_uploads_user_created
+ON profile_uploads(user_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS user_job_matches (
+    user_id TEXT NOT NULL,
+    entity_id TEXT NOT NULL,
+    profile_version INTEGER NOT NULL,
+    score INTEGER NOT NULL,
+    bucket TEXT NOT NULL,
+    reasons_json TEXT NOT NULL DEFAULT '[]',
+    computed_at TEXT NOT NULL,
+    PRIMARY KEY(user_id, entity_id),
+    FOREIGN KEY(user_id) REFERENCES member_profiles(user_id) ON DELETE CASCADE,
+    FOREIGN KEY(entity_id) REFERENCES job_entities(entity_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_user_job_matches_shortlist
+ON user_job_matches(user_id, bucket, score DESC);
+"""
+
+
+FIT_EXPLANATION_TABLES = """
+CREATE TABLE IF NOT EXISTS fit_explanations (
+    user_id TEXT NOT NULL,
+    entity_id TEXT NOT NULL,
+    input_hash TEXT NOT NULL,
+    job_content_hash TEXT NOT NULL,
+    vault_hash TEXT NOT NULL,
+    model TEXT NOT NULL DEFAULT '',
+    provider TEXT NOT NULL,
+    explanation_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY(user_id, entity_id),
+    FOREIGN KEY(entity_id) REFERENCES job_entities(entity_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_fit_explanations_cache
+ON fit_explanations(user_id, input_hash);
+"""
+
+
+INCOME_TABLES = """
+CREATE TABLE IF NOT EXISTS income_opportunities (
+    opportunity_id TEXT PRIMARY KEY,
+    source TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    platform TEXT NOT NULL,
+    opportunity_type TEXT NOT NULL,
+    title TEXT NOT NULL,
+    location TEXT NOT NULL DEFAULT 'Remote',
+    description TEXT NOT NULL,
+    url TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active',
+    compensation_text TEXT,
+    payout_days_min INTEGER,
+    payout_days_max INTEGER,
+    payment_methods_json TEXT NOT NULL DEFAULT '[]',
+    kyc_required INTEGER NOT NULL DEFAULT 0,
+    qualification_required INTEGER NOT NULL DEFAULT 0,
+    region_eligible TEXT NOT NULL DEFAULT 'needs_verification',
+    trust_level TEXT NOT NULL DEFAULT 'unknown',
+    risk_flags_json TEXT NOT NULL DEFAULT '[]',
+    matched_skills_json TEXT NOT NULL DEFAULT '[]',
+    reasons_json TEXT NOT NULL DEFAULT '[]',
+    score INTEGER NOT NULL DEFAULT 0,
+    bucket TEXT NOT NULL DEFAULT 'C',
+    content_hash TEXT NOT NULL,
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    first_seen_at TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL,
+    last_changed_at TEXT NOT NULL,
+    UNIQUE(source, external_id)
+);
+CREATE INDEX IF NOT EXISTS idx_income_opportunities_shortlist
+ON income_opportunities(status, bucket, score DESC);
+CREATE INDEX IF NOT EXISTS idx_income_opportunities_payout
+ON income_opportunities(status, payout_days_max, score DESC);
+CREATE TABLE IF NOT EXISTS income_source_runs (
+    run_id TEXT PRIMARY KEY,
+    source TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    status TEXT NOT NULL,
+    fetched_count INTEGER NOT NULL DEFAULT 0,
+    warnings_json TEXT NOT NULL DEFAULT '[]',
+    error TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_income_source_runs_latest
+ON income_source_runs(source, started_at DESC);
+CREATE TABLE IF NOT EXISTS income_opportunity_actions (
+    user_id TEXT NOT NULL,
+    opportunity_id TEXT NOT NULL,
+    state TEXT NOT NULL,
+    note TEXT,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY(user_id, opportunity_id),
+    FOREIGN KEY(opportunity_id) REFERENCES income_opportunities(opportunity_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_income_actions_user_state
+ON income_opportunity_actions(user_id, state, updated_at DESC);
+"""
+
+
 JOB_V2_COLUMNS = {
     "deadline_at": "TEXT",
     "city_id": "TEXT",
@@ -426,10 +720,13 @@ def rebuild_dedup(connection: sqlite3.Connection) -> dict[str, int]:
 @contextmanager
 def database(path: Path) -> Iterator[sqlite3.Connection]:
     path.parent.mkdir(parents=True, exist_ok=True)
-    _backup_before_first_migration(path)
-    connection = sqlite3.connect(path)
+    _backup_before_pending_migration(path)
+    connection = sqlite3.connect(path, timeout=5)
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
+    connection.execute("PRAGMA journal_mode = WAL")
+    connection.execute("PRAGMA synchronous = NORMAL")
+    connection.execute("PRAGMA busy_timeout = 5000")
     connection.executescript(SCHEMA)
     _apply_migrations(connection)
     try:
@@ -442,15 +739,17 @@ def database(path: Path) -> Iterator[sqlite3.Connection]:
         connection.close()
 
 
-def _backup_before_first_migration(path: Path) -> None:
+def _backup_before_pending_migration(path: Path) -> None:
     if not path.exists() or path.stat().st_size == 0:
         return
     probe = sqlite3.connect(path)
     try:
-        migrated = probe.execute(
+        migration_table = probe.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_migrations'"
         ).fetchone()
-        if migrated:
+        if migration_table and probe.execute(
+            "SELECT 1 FROM schema_migrations WHERE version = 7"
+        ).fetchone():
             return
         timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
         target = path.with_name(f"{path.name}.{timestamp}.bak")
@@ -492,6 +791,133 @@ def _apply_migrations(connection: sqlite3.Connection) -> None:
                 ("freshapply_v2", isoformat(datetime.now().astimezone())),
             )
             connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+    ui_applied = connection.execute(
+        "SELECT 1 FROM schema_migrations WHERE version = 2"
+    ).fetchone()
+    if not ui_applied:
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            for statement in UI_TABLES.split(";"):
+                if statement.strip():
+                    connection.execute(statement)
+            connection.execute(
+                "INSERT INTO schema_migrations(version, name, applied_at) VALUES (2, ?, ?)",
+                ("magic_motion_ui", isoformat(datetime.now().astimezone())),
+            )
+            connection.commit()
+            connection.execute("PRAGMA optimize")
+        except Exception:
+            connection.rollback()
+            raise
+    onboarding_applied = connection.execute(
+        "SELECT 1 FROM schema_migrations WHERE version = 3"
+    ).fetchone()
+    if not onboarding_applied:
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            for statement in ONBOARDING_TABLES.split(";"):
+                if statement.strip():
+                    connection.execute(statement)
+            for table in ("background_tasks", "resume_artifacts", "applications"):
+                columns = {row[1] for row in connection.execute(f"PRAGMA table_info({table})").fetchall()}
+                if "user_id" not in columns:
+                    connection.execute(f"ALTER TABLE {table} ADD COLUMN user_id TEXT")
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_background_tasks_user_active "
+                "ON background_tasks(user_id, status, kind, updated_at DESC)"
+            )
+            connection.execute(
+                "INSERT INTO schema_migrations(version, name, applied_at) VALUES (3, ?, ?)",
+                ("multi_user_onboarding", isoformat(datetime.now().astimezone())),
+            )
+            connection.commit()
+            connection.execute("PRAGMA optimize")
+        except Exception:
+            connection.rollback()
+            raise
+    ownership_applied = connection.execute(
+        "SELECT 1 FROM schema_migrations WHERE version = 4"
+    ).fetchone()
+    if not ownership_applied:
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            for table in ("outcome_events", "notifications", "dispositions"):
+                columns = {row[1] for row in connection.execute(f"PRAGMA table_info({table})").fetchall()}
+                if "user_id" not in columns:
+                    connection.execute(f"ALTER TABLE {table} ADD COLUMN user_id TEXT")
+            connection.execute("UPDATE resume_artifacts SET user_id='local-nam' WHERE user_id IS NULL")
+            connection.execute("UPDATE applications SET user_id='local-nam' WHERE user_id IS NULL")
+            connection.execute(
+                "UPDATE outcome_events SET user_id=(SELECT user_id FROM applications "
+                "WHERE applications.application_id=outcome_events.application_id) WHERE user_id IS NULL"
+            )
+            connection.execute("UPDATE notifications SET user_id='local-nam' WHERE user_id IS NULL")
+            connection.execute("UPDATE dispositions SET user_id='local-nam' WHERE user_id IS NULL")
+            connection.execute(
+                "INSERT INTO schema_migrations(version, name, applied_at) VALUES (4, ?, ?)",
+                ("artifact_user_ownership", isoformat(datetime.now().astimezone())),
+            )
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+    task_context_applied = connection.execute(
+        "SELECT 1 FROM schema_migrations WHERE version = 5"
+    ).fetchone()
+    if not task_context_applied:
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            columns = {row[1] for row in connection.execute("PRAGMA table_info(background_tasks)").fetchall()}
+            if "context_id" not in columns:
+                connection.execute("ALTER TABLE background_tasks ADD COLUMN context_id TEXT")
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_background_tasks_user_context "
+                "ON background_tasks(user_id, kind, context_id, updated_at DESC)"
+            )
+            connection.execute(
+                "INSERT INTO schema_migrations(version, name, applied_at) VALUES (5, ?, ?)",
+                ("task_context_ownership", isoformat(datetime.now().astimezone())),
+            )
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+    fit_cache_applied = connection.execute(
+        "SELECT 1 FROM schema_migrations WHERE version = 6"
+    ).fetchone()
+    if not fit_cache_applied:
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            for statement in FIT_EXPLANATION_TABLES.split(";"):
+                if statement.strip():
+                    connection.execute(statement)
+            connection.execute(
+                "INSERT INTO schema_migrations(version, name, applied_at) VALUES (6, ?, ?)",
+                ("grounded_fit_batch_cache", isoformat(datetime.now().astimezone())),
+            )
+            connection.commit()
+            connection.execute("PRAGMA optimize")
+        except Exception:
+            connection.rollback()
+            raise
+    income_applied = connection.execute(
+        "SELECT 1 FROM schema_migrations WHERE version = 7"
+    ).fetchone()
+    if not income_applied:
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            for statement in INCOME_TABLES.split(";"):
+                if statement.strip():
+                    connection.execute(statement)
+            connection.execute(
+                "INSERT INTO schema_migrations(version, name, applied_at) VALUES (7, ?, ?)",
+                ("income_opportunity_radar", isoformat(datetime.now().astimezone())),
+            )
+            connection.commit()
+            connection.execute("PRAGMA optimize")
         except Exception:
             connection.rollback()
             raise
@@ -1032,6 +1458,7 @@ def update_application(
     receipt: dict | None = None,
     observed_at: datetime,
     confirmed_submitted: bool = False,
+    user_id: str | None = None,
 ) -> str:
     if state not in APPLICATION_STATES:
         raise ValueError(f"Invalid application state: {state}")
@@ -1047,11 +1474,14 @@ def update_application(
         if missing_receipt:
             raise ValueError(f"Submitted receipt is missing: {', '.join(sorted(missing_receipt))}")
     now = isoformat(observed_at)
-    application_id = application_id or f"app_{sha256(entity_id.encode()).hexdigest()[:20]}"
+    identity = f"{user_id or 'local'}:{entity_id}"
+    application_id = application_id or f"app_{sha256(identity.encode()).hexdigest()[:20]}"
     existing = connection.execute(
-        "SELECT state FROM applications WHERE application_id = ?", (application_id,)
+        "SELECT state, user_id FROM applications WHERE application_id = ?", (application_id,)
     ).fetchone()
     if existing:
+        if user_id is not None and existing["user_id"] != user_id:
+            raise ValueError("Application does not belong to this user")
         old_index = APPLICATION_STATES.index(existing["state"])
         new_index = APPLICATION_STATES.index(state)
         terminal = {"offer", "rejected", "withdrawn"}
@@ -1062,26 +1492,27 @@ def update_application(
         """
         INSERT INTO applications(
             application_id, entity_id, resume_artifact_id, state, apply_url,
-            submitted_at, receipt_json, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            submitted_at, receipt_json, created_at, updated_at, user_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(application_id) DO UPDATE SET
             resume_artifact_id = COALESCE(excluded.resume_artifact_id, applications.resume_artifact_id),
             state = excluded.state,
             apply_url = COALESCE(excluded.apply_url, applications.apply_url),
             submitted_at = COALESCE(excluded.submitted_at, applications.submitted_at),
             receipt_json = COALESCE(excluded.receipt_json, applications.receipt_json),
+            user_id = COALESCE(excluded.user_id, applications.user_id),
             updated_at = excluded.updated_at
         """,
         (
             application_id, entity_id, resume_artifact_id, state, apply_url,
             submitted_at, json.dumps(receipt, ensure_ascii=False) if receipt else None,
-            now, now,
+            now, now, user_id,
         ),
     )
     connection.execute(
-        "INSERT INTO outcome_events(application_id, state, occurred_at, metadata_json) "
-        "VALUES (?, ?, ?, ?)",
-        (application_id, state, now, json.dumps(receipt or {}, ensure_ascii=False)),
+        "INSERT INTO outcome_events(application_id, state, occurred_at, metadata_json, user_id) "
+        "VALUES (?, ?, ?, ?, ?)",
+        (application_id, state, now, json.dumps(receipt or {}, ensure_ascii=False), user_id),
     )
     return application_id
 
@@ -1099,14 +1530,15 @@ def save_resume_artifact(
     html_path: str | None = None,
     manifest_path: str | None = None,
     content_hash: str | None = None,
+    user_id: str | None = None,
 ) -> None:
     now = isoformat(observed_at)
     connection.execute(
         """
         INSERT INTO resume_artifacts(
             artifact_id, entity_id, profile, status, pdf_path, html_path,
-            manifest_path, content_hash, evidence_json, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            manifest_path, content_hash, evidence_json, created_at, updated_at, user_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(artifact_id) DO UPDATE SET
             status = excluded.status,
             pdf_path = COALESCE(excluded.pdf_path, resume_artifacts.pdf_path),
@@ -1114,18 +1546,23 @@ def save_resume_artifact(
             manifest_path = COALESCE(excluded.manifest_path, resume_artifacts.manifest_path),
             content_hash = COALESCE(excluded.content_hash, resume_artifacts.content_hash),
             evidence_json = excluded.evidence_json,
+            user_id = COALESCE(excluded.user_id, resume_artifacts.user_id),
             updated_at = excluded.updated_at
         """,
         (
             artifact_id, entity_id, profile, status, pdf_path, html_path,
-            manifest_path, content_hash, json.dumps(evidence_ids), now, now,
+            manifest_path, content_hash, json.dumps(evidence_ids), now, now, user_id,
         ),
     )
 
 
-def get_resume_artifact(connection: sqlite3.Connection, artifact_id: str) -> dict | None:
+def get_resume_artifact(
+    connection: sqlite3.Connection, artifact_id: str, *, user_id: str | None = None
+) -> dict | None:
     row = connection.execute(
-        "SELECT * FROM resume_artifacts WHERE artifact_id = ?", (artifact_id,)
+        "SELECT * FROM resume_artifacts WHERE artifact_id = ?"
+        + (" AND user_id = ?" if user_id is not None else ""),
+        (artifact_id, user_id) if user_id is not None else (artifact_id,),
     ).fetchone()
     if not row:
         return None

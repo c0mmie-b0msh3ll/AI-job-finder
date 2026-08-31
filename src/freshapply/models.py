@@ -101,6 +101,7 @@ class MatchResult:
     role_family: str | None = None
     seniority: str | None = None
     blockers: list[str] = field(default_factory=list)
+    components: dict[str, int] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

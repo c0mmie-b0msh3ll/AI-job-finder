@@ -1,12 +1,9 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><style>
-body{font:13px Arial;width:330px;margin:14px;color:#17202a}label{display:block;margin:8px 0 3px}input{width:100%;box-sizing:border-box;padding:7px}button{width:100%;margin-top:10px;padding:8px;border:0;background:#165dff;color:white;border-radius:4px}button.secondary{background:#34495e}pre{white-space:pre-wrap;max-height:220px;overflow:auto;background:#f5f6f8;padding:8px}
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+:root{color-scheme:dark}*{box-sizing:border-box}body{font:13px Inter,Segoe UI,sans-serif;width:350px;margin:0;padding:18px;color:#edf4f1;background:#0a0f14}header{display:flex;gap:10px;align-items:center;margin-bottom:16px}.mark{display:grid;place-items:center;width:34px;height:34px;border-radius:11px;background:#70e6c31a;color:#70e6c3;font-size:18px}h1{font-size:15px;margin:0}header p,p{margin:3px 0 0;color:#91a09b}.card{padding:14px;border:1px solid #ffffff12;border-radius:16px;background:#10171d}label{display:block;margin:0 0 7px;color:#a9b8b3}input{width:100%;padding:11px;border:1px solid #ffffff18;border-radius:10px;background:#0b1116;color:white;outline:none}input:focus{border-color:#70e6c3}.primary,.secondary{width:100%;margin-top:11px;padding:11px;border:0;border-radius:11px;font-weight:700;cursor:pointer}.primary{background:#70e6c3;color:#07110e}.secondary{background:#1a242b;color:#d7e3df}.primary:disabled{opacity:.45;cursor:not-allowed}.job{display:flex;gap:10px;align-items:center}.job strong{display:block}.job span{margin-left:auto;color:#70e6c3}.note{font-size:11px;line-height:1.5;margin-top:12px}.hidden{display:none}#status{white-space:pre-wrap;line-height:1.45;max-height:130px;overflow:auto;margin-top:12px;color:#b8c5c1}.danger{color:#ff9b8e}
 </style></head><body>
-<strong>FreshApply Assisted Fill</strong>
-<label>Entity ID</label><input id="entity" placeholder="ent_...">
-<label>Session token</label><input id="token" type="password" placeholder=".freshapply/session-token">
-<label>Local port</label><input id="port" value="8765" inputmode="numeric">
-<button id="fill">Review and fill empty fields</button>
-<button id="confirm" class="secondary">Confirm submitted</button>
-<pre id="status">FreshApply never clicks Submit. Review every field and submit manually.</pre>
+<header><span class="mark">◎</span><div><h1>FreshApply</h1><p>Assisted fill · Nam vẫn tự Submit</p></div></header>
+<section id="pairing" class="card hidden"><label>Mã pair từ FreshApply → Hệ thống</label><input id="pair-code" placeholder="pch_…:123456" autocomplete="off"><button id="pair" class="primary">Pair một lần</button></section>
+<section id="ready" class="card hidden"><div class="job"><div><strong id="job-title">Đang nhận diện trang…</strong><p id="job-company">URL hiện tại</p></div><span id="match">•</span></div><button id="fill" class="primary" disabled>Fill các trường an toàn</button><button id="confirm" class="secondary hidden">Confirm submitted</button><p class="note">FreshApply dừng ở trường nhạy cảm/chưa biết và không bao giờ click Submit.</p></section>
+<div id="status" role="status" aria-live="polite"></div>
 <script src="popup.js"></script></body></html>

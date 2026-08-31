@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from hashlib import sha256
-from html import escape
+from html import escape, unescape
 import json
 import os
 from pathlib import Path
@@ -31,7 +31,7 @@ from .storage import (
 PROFILE_FACTS = {
     "AI_ML_EDGE": {
         "edu-ai-major", "project-fairy-tale", "project-face-attendance",
-        "intern-award", "intern-aiops",
+        "project-hbv", "intern-award", "intern-aiops", "intern-aws",
     },
     "AIOPS_CLOUD": {
         "intern-aiops", "intern-aws", "intern-observability",
@@ -112,6 +112,75 @@ def extract_job_requirements(job: JobPosting) -> dict[str, list[str]]:
     return {"must_have": must_have, "nice_to_have": nice_to_have, "application": application}
 
 
+def extract_job_sections(job: JobPosting) -> dict[str, Any]:
+    """Turn a public JD into compact, source-grounded UI sections.
+
+    ATS feeds often return rich HTML. We preserve list boundaries here instead
+    of sending a wall of markup to the browser or inventing a summary with AI.
+    """
+    source = job.description or ""
+    text = re.sub(r"(?i)<\s*br\s*/?\s*>", "\n", source)
+    text = re.sub(r"(?i)</\s*(?:p|li|ul|ol|h[1-6]|div|section)\s*>", "\n", text)
+    text = re.sub(r"(?i)<\s*li(?:\s[^>]*)?>", "• ", text)
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = unescape(text).replace("\xa0", " ")
+    lines = [re.sub(r"\s+", " ", line).strip(" •\t") for line in text.splitlines()]
+    lines = [line for line in lines if len(line) > 2]
+    if len(lines) <= 2:
+        lines = [
+            part.strip() for part in re.split(r"(?<=[.!?])\s+", re.sub(r"\s+", " ", text).strip())
+            if len(part.strip()) > 2
+        ]
+
+    sections: dict[str, list[str]] = {
+        "summary": [], "responsibilities": [], "requirements": [],
+        "preferred": [], "benefits": [],
+    }
+    current = "summary"
+    heading_patterns = (
+        ("preferred", r"\b(?:preferred|nice to have|bonus|advantage|good to have)\b"),
+        ("requirements", r"\b(?:requirements?|qualifications?|what you(?:'|’)ll need|who you are)\b"),
+        ("responsibilities", r"\b(?:job description|responsibilities|what you(?:'|’)ll do|the role|your impact)\b"),
+        ("benefits", r"\b(?:benefits?|what we offer|perks|why join)\b"),
+    )
+    seen: set[str] = set()
+    for raw_line in lines:
+        normalized = match_text(raw_line.rstrip(":"))
+        is_heading = len(raw_line) <= 80 and (
+            raw_line.rstrip().endswith(":") or len(normalized.split()) <= 7
+        )
+        matched_heading = None
+        if is_heading:
+            matched_heading = next(
+                (section for section, pattern in heading_patterns if re.search(pattern, normalized, re.I)), None
+            )
+        if matched_heading:
+            current = matched_heading
+            continue
+        key = match_text(raw_line)
+        if key in seen:
+            continue
+        seen.add(key)
+        if len(raw_line) <= 360:
+            sections[current].append(raw_line)
+
+    if not sections["responsibilities"]:
+        sections["responsibilities"] = sections["summary"][1:5]
+    description_text = re.sub(r"\s+", " ", text).strip()
+    summary = " ".join(sections["summary"][:2]).strip() or description_text[:520]
+    structured = extract_job_requirements(job)
+    return {
+        "summary": summary[:520],
+        "responsibilities": sections["responsibilities"][:5],
+        "requirements": sections["requirements"][:7],
+        "preferred": sections["preferred"][:4],
+        "benefits": sections["benefits"][:3],
+        "must_have_tags": structured["must_have"][:12],
+        "application": structured["application"][:8],
+        "description_length": len(description_text),
+    }
+
+
 def _skill_in_vault(term: str, vault: dict[str, Any]) -> bool:
     normalized = match_text(term)
     return any(normalized == match_text(str(skill)) for skill in vault.get("skills", []))
@@ -122,7 +191,7 @@ def select_profile_facts(job: JobPosting, vault: dict[str, Any], profile: str) -
     ranked = select_facts(job, vault, limit=20)
     selected = [fact for fact in ranked if fact.get("id") in allowed]
     if not selected:
-        selected = [fact for fact in vault.get("facts", []) if fact.get("id") in allowed]
+        selected = ranked[:7] or list(vault.get("facts", []))[:7]
     selected = selected[:7]
     if profile == "AI_ML_EDGE":
         edge = [fact for fact in selected if fact.get("id") == "project-face-attendance"]
@@ -186,7 +255,10 @@ def _llm_rewrites(job: JobPosting, facts: list[dict[str, Any]], matrix: dict) ->
             request = Request(
                 f"{base_url}/chat/completions",
                 data=json.dumps(body).encode("utf-8"),
-                headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+                headers={
+                    "Authorization": f"Bearer {api_key}", "Content-Type": "application/json",
+                    "User-Agent": "FreshApply/0.2",
+                },
             )
             with urlopen(request, timeout=45) as response:
                 payload = json.loads(response.read().decode("utf-8"))
@@ -228,8 +300,15 @@ def validate_rewrites(
     return accepted
 
 
-def prepare_resume(config: AppConfig, entity_id: str, *, use_llm: bool = True) -> dict:
-    vault = load_vault(config.career_vault)
+def prepare_resume(
+    config: AppConfig,
+    entity_id: str,
+    *,
+    use_llm: bool = True,
+    vault_override: dict[str, Any] | None = None,
+    user_id: str | None = None,
+) -> dict:
+    vault = vault_override or load_vault(config.career_vault)
     validate_vault(vault)
     with database(config.database) as connection:
         record = get_entity(connection, entity_id)
@@ -250,11 +329,13 @@ def prepare_resume(config: AppConfig, entity_id: str, *, use_llm: bool = True) -
         matrix["do_not_claim"].extend(skill for skill in unsupported_selected if skill not in matrix["do_not_claim"])
     proposed = validate_rewrites(_llm_rewrites(job, selected, matrix), selected, vault) if use_llm else []
     artifact_id = f"res_{uuid4().hex[:20]}"
-    output = config.output_directory.parent / "resumes" / artifact_id
+    owner_folder = re.sub(r"[^A-Za-z0-9_-]+", "_", user_id or "local")
+    output = config.output_directory.parent / "resumes" / owner_folder / artifact_id
     output.mkdir(parents=True, exist_ok=True)
     manifest = {
         "version": 2,
         "artifact_id": artifact_id,
+        "user_id": user_id,
         "entity_id": entity_id,
         "profile": profile,
         "job": {"company": job.company, "title": job.title, "url": job.url},
@@ -291,10 +372,12 @@ def prepare_resume(config: AppConfig, entity_id: str, *, use_llm: bool = True) -
             manifest_path=str(manifest_path),
             html_path=str(review_path),
             observed_at=utc_now(),
+            user_id=user_id,
         )
     return {
         "artifact_id": artifact_id, "profile": profile, "manifest": str(manifest_path),
         "review": str(review_path), "outreach": str(outreach_path), "matrix": matrix,
+        "facts": selected, "proposed_rewrites": proposed,
     }
 
 
@@ -305,10 +388,16 @@ def _skill_evidence_ids(skill: str, selected: list[dict], vault: dict) -> list[s
     ]
     if direct:
         return direct
+    vault_direct = [
+        fact["id"] for fact in vault.get("facts", [])
+        if match_text(skill) in match_text(f"{fact.get('text', '')} {' '.join(fact.get('tags', []))}")
+    ]
+    if vault_direct:
+        return vault_direct[:3]
     for group, detail in (vault.get("skill_evidence") or {}).items():
         if match_text(skill) in match_text(group) or match_text(group) in match_text(skill):
-            allowed = {fact["id"] for fact in selected}
-            return [value for value in detail.get("evidence_ids", []) if value in allowed]
+            known = {fact["id"] for fact in vault.get("facts", [])}
+            return [value for value in detail.get("evidence_ids", []) if value in known]
     return []
 
 
@@ -353,10 +442,12 @@ def decide_resume(
     *,
     accept_fact_ids: list[str],
     reject_fact_ids: list[str],
+    vault_override: dict[str, Any] | None = None,
+    user_id: str | None = None,
 ) -> dict:
-    vault = load_vault(config.career_vault)
+    vault = vault_override or load_vault(config.career_vault)
     with database(config.database) as connection:
-        artifact = get_resume_artifact(connection, artifact_id)
+        artifact = get_resume_artifact(connection, artifact_id, user_id=user_id)
     if not artifact or not artifact.get("manifest_path"):
         raise ValueError(f"Unknown resume artifact: {artifact_id}")
     manifest_path = Path(artifact["manifest_path"])
@@ -378,22 +469,39 @@ def decide_resume(
     return {"artifact_id": artifact_id, "accepted": sorted(accepted_ids), "rejected": sorted(rejected_ids)}
 
 
-def render_resume(config: AppConfig, artifact_id: str, *, accept_rewrites: bool = False) -> dict:
-    vault = load_vault(config.career_vault)
+def render_resume(
+    config: AppConfig,
+    artifact_id: str,
+    *,
+    accept_rewrites: bool = False,
+    vault_override: dict[str, Any] | None = None,
+    user_id: str | None = None,
+) -> dict:
+    vault = vault_override or load_vault(config.career_vault)
     validate_vault(vault)
     with database(config.database) as connection:
-        artifact = get_resume_artifact(connection, artifact_id)
+        artifact = get_resume_artifact(connection, artifact_id, user_id=user_id)
     if not artifact or not artifact.get("manifest_path"):
         raise ValueError(f"Unknown resume artifact: {artifact_id}")
     manifest_path = Path(artifact["manifest_path"])
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    selected = manifest["facts"]
+    selected = _complete_profile_facts(manifest["facts"], vault, manifest["profile"])
     accepted = (
         validate_rewrites(manifest.get("proposed_rewrites", []), selected, vault)
         if accept_rewrites
         else validate_rewrites(manifest.get("accepted_rewrites", []), selected, vault)
     )
     manifest["accepted_rewrites"] = accepted
+    manifest["facts"] = selected
+    manifest.setdefault("claim_evidence", {})["summary"] = [fact["id"] for fact in selected]
+    displayed_skills = [
+        skill for _label, skills in _source_format_skill_groups(vault) for skill in skills
+    ]
+    manifest["claim_evidence"]["skills"] = {
+        skill: _skill_evidence_ids(skill, selected, vault) for skill in displayed_skills
+    }
+    if vault.get("languages"):
+        manifest["claim_evidence"]["languages"] = ["languages"]
     manifest["status"] = "approved"
     manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
     rewrite_by_id = {item["fact_id"]: item for item in accepted}
@@ -409,8 +517,8 @@ def render_resume(config: AppConfig, artifact_id: str, *, accept_rewrites: bool 
     pdf_path = output / filename
     _chrome_pdf(html_path, pdf_path)
     reader = PdfReader(str(pdf_path))
-    if len(reader.pages) != 1:
-        raise EvidenceError(f"Resume must be exactly one page; rendered {len(reader.pages)} pages")
+    if len(reader.pages) != 2:
+        raise EvidenceError(f"Resume must match the two-page source format; rendered {len(reader.pages)} pages")
     extracted = " ".join(page.extract_text() or "" for page in reader.pages)
     extracted_normalized = match_text(extracted)
     facts_readable = all(
@@ -433,8 +541,9 @@ def render_resume(config: AppConfig, artifact_id: str, *, accept_rewrites: bool 
             manifest_path=str(manifest_path),
             content_hash=content_hash,
             observed_at=utc_now(),
+            user_id=user_id,
         )
-    return {"artifact_id": artifact_id, "pdf": str(pdf_path), "html": str(html_path), "manifest": str(manifest_path), "content_hash": content_hash, "pages": 1}
+    return {"artifact_id": artifact_id, "pdf": str(pdf_path), "html": str(html_path), "manifest": str(manifest_path), "content_hash": content_hash, "pages": 2}
 
 
 def _slug(value: str) -> str:
@@ -442,25 +551,171 @@ def _slug(value: str) -> str:
     return rendered[:55] or "Target"
 
 
+def _complete_profile_facts(selected: list[dict], vault: dict, profile: str) -> list[dict]:
+    current_by_id = {fact["id"]: fact for fact in vault.get("facts", []) if fact.get("id")}
+    completed = [current_by_id.get(fact.get("id"), fact) for fact in selected]
+    known = {fact["id"] for fact in completed}
+    allowed = PROFILE_FACTS.get(profile, set())
+    for fact in vault.get("facts", []):
+        display_section = fact.get("section") in {"Experience", "Awards", "Education", "Projects"}
+        if (fact.get("id") in allowed or display_section) and fact.get("id") not in known:
+            completed.append(fact)
+            known.add(fact["id"])
+    return completed
+
+
 def _resume_html(manifest: dict, vault: dict, facts: list[dict]) -> str:
     identity = vault.get("identity", {})
-    contact = " | ".join(str(value) for value in [identity.get("email"), identity.get("phone"), identity.get("location")] if value)
-    skills = ", ".join(manifest["matrix"]["matched"][:14])
-    fact_html = "".join(
-        f"<section><h3>{escape(str(fact.get('heading') or fact.get('section') or 'Evidence'))}</h3>"
-        f"<p>{escape(str(fact['text']))}</p></section>" for fact in facts
+    headline = str(identity.get("headline") or "").strip()
+    if not headline:
+        if str(vault.get("source_document") or "").casefold() == "cv_dinhdanhnam.pdf":
+            headline = "Student of Computer Science"
+        else:
+            target_roles = (vault.get("target_profile") or {}).get("primary_roles") or []
+            headline = str(target_roles[0] if target_roles else "Early-career technologist")
+    contact_items = [identity.get("address") or identity.get("location"), identity.get("phone"), identity.get("email")]
+    contact = " <span class=dot>•</span> ".join(escape(str(value)) for value in contact_items if value)
+    experience = [fact for fact in facts if fact.get("section") == "Experience"]
+    awards = [fact for fact in facts if fact.get("section") == "Awards"]
+    education = [fact for fact in facts if fact.get("section") == "Education"]
+    fact_map = {fact["id"]: fact for fact in facts}
+    projects = [fact_map[value] for value in ("project-fairy-tale", "project-hbv", "project-face-attendance") if value in fact_map]
+    if not projects:
+        projects = [fact for fact in facts if fact.get("section") == "Projects"]
+    skill_groups = _source_format_skill_groups(vault)
+    summary = str(vault.get("summary") or _resume_summary(manifest, fact_map))
+
+    experience_html = ""
+    if experience:
+        title, org, date = _parse_fact_heading(str(experience[0].get("heading") or "Experience"))
+        bullets = [str(fact["text"]) for fact in experience]
+        bullets.extend(str(fact["text"]) for fact in awards)
+        experience_html = _entry_html(title, org, date, bullets)
+    education_html = "".join(
+        _entry_html(*_parse_fact_heading(str(fact.get("heading") or "Education")), [str(fact["text"])])
+        for fact in education
     )
+    projects_html = "".join(
+        _project_html(fact) for fact in projects
+    )
+    skill_page_one = _skill_rows_html(skill_groups[:4])
+    skill_page_two = _skill_rows_html(skill_groups[4:])
+    language_values = [
+        f"{name} ({level})" for name, level in (vault.get("languages") or {}).items()
+    ]
+    languages_html = "".join(
+        f'<div class="language-row"><b>{escape(name)}</b><span>-</span><span>{escape(level)}</span></div>'
+        for name, level in (vault.get("languages") or {}).items()
+    )
+
     return f"""<!doctype html><html><head><meta charset="utf-8"><style>
-@page{{size:A4;margin:8mm 11mm}}*{{box-sizing:border-box}}body{{font-family:Arial,sans-serif;color:#171717;font-size:8.7pt;line-height:1.22;margin:0}}
-h1{{font-size:18pt;margin:0;text-align:center}}.contact,.target{{text-align:center;margin:2px 0 6px}}h2{{font-size:10pt;letter-spacing:.7px;border-bottom:1px solid #555;margin:7px 0 3px;padding-bottom:2px}}
-h3{{font-size:9pt;margin:4px 0 1px}}p{{margin:0 0 3px}}section{{break-inside:avoid}}.summary{{margin:2px 0}}.evidence{{font-size:7pt;color:#555}}
-</style></head><body><h1>{escape(str(identity.get('name') or 'Dinh Danh Nam'))}</h1><div class="contact">{escape(contact)}</div>
-<div class="target">Target: {escape(manifest['job']['title'])} at {escape(manifest['job']['company'])}</div>
-<h2>PROFILE</h2><p class="summary">{escape(manifest['summary'])}</p>
-<h2>RELEVANT SKILLS</h2><p>{escape(skills or 'See evidence below')}</p>
-<h2>EDUCATION, EXPERIENCE & PROJECTS</h2>{fact_html}
-<p class="evidence">Evidence manifest: {escape(manifest['artifact_id'])}. Every claim maps to locally approved evidence.</p>
+@page{{size:A4;margin:0}}
+*{{box-sizing:border-box}}
+:root{{--ink:#111;--muted:#5b5b5b;--line:#bdbdbd}}
+html,body{{margin:0;padding:0;font-family:Arial,"Helvetica Neue",sans-serif;color:var(--ink);font-size:11.2pt;line-height:1.18}}
+.page{{width:210mm;height:297mm;padding:14mm 20mm 16mm;page-break-after:always;overflow:hidden;background:#fff}}
+.page:last-child{{page-break-after:auto}}
+.resume-head{{text-align:center;margin:0 0 7mm}}
+.resume-head h1{{font-size:22.5pt;line-height:1;margin:0 0 2.5mm}}
+.resume-head h1 span{{font-weight:400;font-size:18pt}}
+.contact{{font-size:9.6pt;color:var(--muted);white-space:nowrap}}.dot{{padding:0 1.5mm;color:#666}}
+.row-section{{display:grid;grid-template-columns:42mm minmax(0,1fr);border-top:.7pt solid var(--line);padding-top:4.3mm;margin-top:4.3mm}}
+.section-label{{font-size:10.5pt;font-weight:700;color:var(--muted);text-transform:uppercase;padding-right:5mm}}
+.section-body{{padding-left:3mm}}
+.summary{{font-size:11.2pt;margin:0}}
+.entry{{break-inside:avoid;margin:0 0 4mm}}.entry-head{{display:grid;grid-template-columns:1fr auto;gap:5mm;align-items:baseline}}
+.entry h3{{font-size:11.6pt;line-height:1.14;margin:0}}.entry time{{font-size:10.5pt;color:var(--muted);font-style:italic;white-space:nowrap}}
+.org{{color:var(--muted);font-size:10.6pt;font-style:italic;margin:1mm 0 2mm}}
+ul{{margin:0;padding-left:6mm}}li{{padding-left:1mm;margin:0 0 1.4mm}}
+.education-copy p{{margin:1.5mm 0 0}}
+.language-row{{display:grid;grid-template-columns:28mm 7mm 1fr;gap:0;margin-bottom:1.3mm}}
+.skill-row{{display:grid;grid-template-columns:52mm 1fr;gap:0;margin:0 0 2.2mm}}
+.skill-row b{{font-size:11pt}}.skill-row span{{font-size:11pt}}
+.continuation{{margin-top:0;padding-top:0;border-top:0}}
+.project{{break-inside:avoid;margin:0 0 5mm}}.project h3{{font-size:12pt;margin:0 0 .5mm}}
+.project .context{{font-size:10.8pt;color:var(--muted);font-style:italic;margin-bottom:1.4mm}}
+.project p{{font-size:11pt;line-height:1.19;margin:0}}
+</style></head><body>
+<main class="page">
+<header class="resume-head"><h1>{escape(str(identity.get('name') or 'Candidate'))}<span>, {escape(headline)}</span></h1><div class="contact">{contact}</div></header>
+{_source_section('Profile', f'<p class="summary">{escape(summary)}</p>')}
+{_source_section('Experience', experience_html)}
+{_source_section('Education', education_html)}
+{_source_section('Languages', languages_html)}
+{_source_section('Skills', skill_page_one)}
+</main>
+<main class="page">
+{_source_section('', skill_page_two, extra_class='continuation')}
+{_source_section('Projects', projects_html)}
+</main>
 </body></html>"""
+
+
+def _resume_summary(manifest: dict, selected_by_id: dict[str, dict]) -> str:
+    profile = manifest.get("profile")
+    if profile == "AI_ML_EDGE":
+        return (
+            "Final-year Computer Science student specializing in Artificial Intelligence, with applied "
+            "machine learning and computer vision projects plus current AI Ops and cloud internship experience. "
+            "Combines strong academic performance with hands-on model deployment and software engineering."
+        )
+    if profile == "AIOPS_CLOUD":
+        return (
+            "Final-year Computer Science student and current AI Ops and Cloud Computing intern with hands-on "
+            "exposure to AWS, monitoring, observability, automation, and DevOps practices."
+        )
+    return (
+        "Final-year Computer Science student with a strong software engineering foundation and hands-on experience "
+        "building Python-backed web, data, and AI projects."
+    )
+
+
+def _source_format_skill_groups(vault: dict) -> list[tuple[str, list[str]]]:
+    skills = [str(value) for value in vault.get("skills", [])]
+    by_normalized = {match_text(value): value for value in skills}
+    categories = [
+        ("Programming Languages:", ["python", "c", "c#", "c++", "java"]),
+        ("Backend & Web:", ["reactjs", "fastapi", "flask"]),
+        ("Database:", ["mysql", "sqlite", "postgresql"]),
+        ("Machine Learning & Deep Learning:", ["tensorflow", "pytorch", "scikit learn", "keras", "opencv"]),
+        ("Cloud & DevOps:", ["aws", "docker", "kubernetes", "terraform"]),
+        ("Observability & Monitoring:", ["grafana", "prometheus", "opentelemetry", "pagerduty"]),
+        ("AI Ops, MLOps & Edge AI:", ["tensorrt", "onnx", "faiss"]),
+        ("Software Testing:", ["pytest"]),
+    ]
+    return [(label, [by_normalized[value] for value in members if value in by_normalized]) for label, members in categories]
+
+
+def _skill_rows_html(groups: list[tuple[str, list[str]]]) -> str:
+    return "".join(
+        f'<div class="skill-row"><b>{escape(label)}</b><span>{escape(", ".join(values))}</span></div>'
+        for label, values in groups if values
+    )
+
+
+def _source_section(label: str, content: str, *, extra_class: str = "") -> str:
+    return f'<section class="row-section {extra_class}"><div class="section-label">{escape(label)}</div><div class="section-body">{content}</div></section>'
+
+
+def _parse_fact_heading(heading: str) -> tuple[str, str, str]:
+    dated = re.match(r"^(.*?) - (.*?) \(([^()]*)\)$", heading)
+    if dated:
+        return dated.group(1), dated.group(2), dated.group(3)
+    parts = heading.split(" - ", 1)
+    return parts[0], parts[1] if len(parts) > 1 else "", ""
+
+
+def _entry_html(title: str, org: str, date: str, bullets: list[str]) -> str:
+    list_html = "".join(f"<li>{escape(value)}</li>" for value in bullets)
+    date_html = f"<time>{escape(date)}</time>" if date else ""
+    org_html = f'<div class="org">{escape(org)}</div>' if org else ""
+    return f'<article class="entry"><div class="entry-head"><h3>{escape(title)}</h3>{date_html}</div>{org_html}<ul>{list_html}</ul></article>'
+
+
+def _project_html(fact: dict) -> str:
+    title, context, _date = _parse_fact_heading(str(fact.get("heading") or "Project"))
+    context_html = f'<div class="context">{escape(context)}</div>' if context else ""
+    return f'<article class="project"><h3>{escape(title)}</h3>{context_html}<p>{escape(str(fact["text"]))}</p></article>'
 
 
 def _chrome_pdf(html_path: Path, pdf_path: Path) -> None:

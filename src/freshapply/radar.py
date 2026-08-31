@@ -29,6 +29,7 @@ def run_scan(
     sources: Iterable[SourceConfig] | None = None,
     *,
     observed_at: datetime | None = None,
+    task_id: str | None = None,
 ) -> dict:
     selected = list(sources) if sources is not None else [source for source in config.sources if source.enabled]
     scan_id = str(uuid4())
@@ -38,9 +39,22 @@ def run_scan(
     warnings: list[dict] = []
     successful_runs: list[tuple[str, str]] = []
 
-    for source in selected:
+    for source_index, source in enumerate(selected):
         run_id = str(uuid4())
         started_at = utc_now()
+        if task_id:
+            from .events import emit_task
+            emit_task(
+                config,
+                task_id,
+                "scan.source.started",
+                {"source": source.kind, "board": source.board},
+                phase="fetching",
+                progress={
+                    "mode": "determinate", "completed": source_index,
+                    "total": len(selected), "unit": "sources",
+                },
+            )
         try:
             fetched = fetch_source(source, config.request_timeout_seconds, config.user_agent)
         except SourceError as exc:
@@ -57,6 +71,17 @@ def run_scan(
                     error=str(exc),
                 )
             errors.append({"source": source.kind, "board": source.board, "error": str(exc)})
+            if task_id:
+                emit_task(
+                    config,
+                    task_id,
+                    "scan.source.failed",
+                    {"source": source.kind, "board": source.board, "error": str(exc)},
+                    progress={
+                        "mode": "determinate", "completed": source_index + 1,
+                        "total": len(selected), "unit": "sources",
+                    },
+                )
             continue
 
         with database(config.database) as connection:
@@ -93,6 +118,21 @@ def run_scan(
             successful_runs.append((run_id, source.board))
         if fetched.warnings:
             warnings.append({"source": source.kind, "board": source.board, "warnings": fetched.warnings})
+        if task_id:
+            emit_task(
+                config,
+                task_id,
+                "scan.source.completed",
+                {
+                    "source": source.kind, "board": source.board,
+                    "fetched": len(fetched.jobs), "complete": fetched.complete,
+                    "warnings": fetched.warnings,
+                },
+                progress={
+                    "mode": "determinate", "completed": source_index + 1,
+                    "total": len(selected), "unit": "sources",
+                },
+            )
 
     with database(config.database) as connection:
         dedup = rebuild_dedup(connection)

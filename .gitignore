@@ -6,6 +6,7 @@ dist/
 build/
 *.egg-info/
 .freshapply/
+.freshapply-daemon.*.log
 config.json
 career_vault.json
 CV_DinhDanhNam.pdf
@@ -13,3 +14,7 @@ tmp/
 output/
 *.bak
 session-token
+.env
+.env.local
+ui/.env
+ui/.env.local

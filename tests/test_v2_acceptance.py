@@ -6,9 +6,13 @@ import unittest
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+from pypdf import PdfReader
+
 from freshapply.config import AppConfig, Preferences
 from freshapply.models import JobPosting
 from freshapply.local_api import start_local_api
+from freshapply.events import create_task, emit_task, events_after, list_tasks
+from freshapply.ingest import ingest_content
 from freshapply.normalization import experience_range, hydrate_posting, normalize_city
 from freshapply.ranking import rank_job
 from freshapply.resume import prepare_resume, render_resume, select_profile_facts, validate_rewrites
@@ -64,6 +68,63 @@ class RadarV2AcceptanceTests(unittest.TestCase):
         self.assertFalse(rank_job(senior, preferences, vault, NOW, NOW).eligible)
         self.assertFalse(rank_job(years, preferences, vault, NOW, NOW).eligible)
         self.assertEqual(experience_range("AI Engineer", "Company has 20 years of success."), (None, None))
+
+    def test_plain_mid_title_is_rejected_before_prewarm(self):
+        job = JobPosting(
+            source="topdev", board="topdev", external_id="mid-1", company="A",
+            title="Mid DevOps Engineer for AI Platform", location="Ho Chi Minh City",
+            description="Python, Docker, CI/CD", url="https://a.test/mid-1",
+        )
+        result = rank_job(
+            job, Preferences(target_titles=["devops engineer"], minimum_score=0),
+            {"skills": ["Python", "Docker"]}, NOW, NOW,
+        )
+        self.assertFalse(result.eligible)
+        self.assertEqual(result.bucket, "C")
+        self.assertIn("Mid", result.blockers[0])
+
+    def test_persisted_task_events_replay_with_real_progress(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            vault_path = root / "vault.json"
+            vault_path.write_text(json.dumps({"identity": {}, "facts": [], "skills": []}), encoding="utf-8")
+            config = AppConfig(
+                database=root / "freshapply.db", output_directory=root / "packets",
+                career_vault=vault_path, request_timeout_seconds=5, user_agent="test",
+                sources=[], preferences=Preferences(), localhost_port=0,
+            )
+            task_id = create_task(config, "scan")
+            emit_task(
+                config, task_id, "scan.source.completed",
+                {"source": "greenhouse", "fetched": 4},
+                phase="fetching", status="running",
+                progress={"mode": "determinate", "completed": 1, "total": 2, "unit": "sources"},
+            )
+            epoch, replay = events_after(config, 0)
+            self.assertTrue(epoch.startswith("db_"))
+            self.assertEqual([item["event_type"] for item in replay], ["task.created", "scan.source.completed"])
+            snapshot = list_tasks(config)[0]
+            self.assertEqual(snapshot["progress"]["completed"], 1)
+            with database(config.database) as connection:
+                self.assertEqual(connection.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall()[-1][0], 7)
+
+    def test_magic_capture_ingests_all_csv_rows(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            vault_path = root / "vault.json"
+            vault_path.write_text(json.dumps({"identity": {}, "facts": [], "skills": []}), encoding="utf-8")
+            config = AppConfig(
+                database=root / "freshapply.db", output_directory=root / "packets",
+                career_vault=vault_path, request_timeout_seconds=5, user_agent="test",
+                sources=[], preferences=Preferences(), localhost_port=0,
+            )
+            result = ingest_content(
+                config,
+                "title,company,url,location\nAI Intern,A,https://a.test/1,Da Nang\nML Intern,B,https://b.test/2,HCM\n",
+                source_name="ui_inbox",
+            )
+            self.assertEqual(result["ingested"], 2)
+            self.assertEqual(len({item["entity_id"] for item in result["jobs"]}), 2)
 
     def test_partial_scan_never_closes_and_two_complete_scans_do(self):
         with TemporaryDirectory() as temporary:
@@ -157,7 +218,7 @@ class ResumeV2AcceptanceTests(unittest.TestCase):
         rewrites = [{"fact_id": "project-face-attendance", "text": "Improved inference by 99%.", "evidence_ids": ["project-face-attendance"]}]
         self.assertEqual(validate_rewrites(rewrites, selected, vault), [])
 
-    def test_chrome_renderer_outputs_one_readable_page(self):
+    def test_chrome_renderer_matches_source_format_and_stays_readable(self):
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
             vault_path = root / "vault.json"
@@ -180,8 +241,14 @@ class ResumeV2AcceptanceTests(unittest.TestCase):
                 entity_id = connection.execute("SELECT entity_id FROM job_entity_sources WHERE job_key = ?", (job.key,)).fetchone()[0]
             artifact = prepare_resume(config, entity_id, use_llm=False)
             rendered = render_resume(config, artifact["artifact_id"])
-            self.assertEqual(rendered["pages"], 1)
+            self.assertEqual(rendered["pages"], 2)
             self.assertGreater(Path(rendered["pdf"]).stat().st_size, 1000)
+            extracted = " ".join(page.extract_text() or "" for page in PdfReader(rendered["pdf"]).pages)
+            for section in ("PROFILE", "EXPERIENCE", "EDUCATION", "PROJECTS", "SKILLS"):
+                self.assertIn(section, extracted)
+            self.assertIn("Python", extracted)
+            self.assertIn("TensorRT", extracted)
+            self.assertNotIn("Evidence manifest", extracted)
 
 
 class ExtensionSafetyTests(unittest.TestCase):
@@ -227,8 +294,27 @@ class ExtensionSafetyTests(unittest.TestCase):
                 with self.assertRaises(HTTPError) as unconfirmed:
                     urlopen(request)
                 self.assertEqual(unconfirmed.exception.code, 409)
+                challenge_request = Request(
+                    f"http://127.0.0.1:{port}/v1/pairing/challenges",
+                    data=b"{}",
+                    headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+                )
+                challenge = json.loads(urlopen(challenge_request).read())["data"]
+                extension_origin = "chrome-extension://freshapply-test"
+                redeem_request = Request(
+                    f"http://127.0.0.1:{port}/v1/pairing/redeem",
+                    data=json.dumps({"challenge_id": challenge["challenge_id"], "code": challenge["code"]}).encode(),
+                    headers={"Origin": extension_origin, "Content-Type": "application/json"},
+                )
+                pairing = json.loads(urlopen(redeem_request).read())["data"]
+                profile_request = Request(
+                    f"http://127.0.0.1:{port}/v1/entity/{entity_id}/application-profile",
+                    headers={"Origin": extension_origin, "Authorization": f"Bearer {pairing['token']}"},
+                )
+                self.assertEqual(urlopen(profile_request).status, 200)
                 with database(config.database) as connection:
                     self.assertEqual(connection.execute("SELECT count(*) FROM applications").fetchone()[0], 0)
+                    self.assertEqual(connection.execute("SELECT count(*) FROM extension_pairings").fetchone()[0], 1)
             finally:
                 server.shutdown()
                 server.server_close()

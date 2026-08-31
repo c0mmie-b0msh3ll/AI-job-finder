@@ -10,7 +10,13 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [{ name = "FreshApply contributors" }]
-dependencies = ["pypdf>=5,<7"]
+dependencies = [
+  "pypdf>=5,<7",
+  "python-docx>=1.1,<2",
+  "python-multipart>=0.0.20,<1",
+  "fastapi>=0.116,<1",
+  "uvicorn>=0.35,<1",
+]
 
 [project.scripts]
 freshapply = "freshapply.cli:main"
